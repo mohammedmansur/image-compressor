@@ -1,0 +1,8 @@
+# Image Compressor
+
+> Local, open-source (MIT) batch image compressor: fit a maximum file size, convert to JPG/PNG/WebP,
+> remove backgrounds with AI. Desktop app, command line with JSON output, and MCP server.
+
+## Docs
+- [README](https://raw.githubusercontent.com/mohammedmansur/image-compressor/main/README.md): features and installation
+- [AGENTS.md](https://raw.githubusercontent.com/mohammedmansur/image-compressor/main/AGENTS.md): how AI agents call it, JSON format, rules

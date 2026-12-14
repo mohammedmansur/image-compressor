@@ -1,36 +1,66 @@
-# Image Compressor
+# Image Compressor — batch compression and AI background removal
 
-A Windows desktop app for compressing images in bulk.
+Free, open-source **image compressor and optimizer** that runs on your own computer: shrink images to a
+**maximum file size**, convert between **JPG, PNG and WebP**, and **remove backgrounds** with AI.
+Use it as a **desktop app**, a **command-line tool**, or an **MCP server for AI agents**.
+No uploads: your images never leave your machine.
+
+![Image Compressor desktop app](https://raw.githubusercontent.com/mohammedmansur/image-compressor/main/docs/screenshot.png)
 
 ## Features
-- Add many images at once (button, whole folder, or drag & drop)
-- See each image's dimensions and current size
-- Output format: Keep original / JPG / PNG / WebP
-- Background: keep as original, or **remove** it (AI, transparent PNG/WebP)
-- **Max file size** (KB / MB): finds the best quality that fits, then shrinks dimensions only if needed
-- Or turn the limit off and use a quality slider
-- Background quality: **Fast** (u2net) / **Better** (isnet, edge cleanup) / **Best** (BiRefNet),
-  plus "Subject is a person" for portrait-tuned models
-- **Performance**: Low power (1 CPU thread, lowest priority, less memory, short rest between images) /
-  Balanced / Maximum speed — the time estimate adjusts to the chosen mode.
-  AI models are unloaded after each batch to free memory, and a warning shows if free memory is too low.
-- **Estimate** button: expected size per image and total time before you start
-- Live progress: progress bar, per-image status, time remaining, final summary
-- Originals are never overwritten: results are saved as `name_compressed.ext`
+- Batch processing: many files or whole folders, drag and drop in the app
+- **Max file size** (e.g. 200 KB): picks the best quality that fits, shrinks dimensions only if needed
+- Output format: keep original, JPG, PNG or WebP
+- **Background removal** to transparent PNG/WebP, with Fast / Better / Best quality and a portrait mode
+- Size and time **estimate** before you start, live progress while it runs
+- **Performance modes**: low power, balanced, maximum speed
+- Originals are never overwritten (`name_compressed.ext`)
 
-## Run
-Double-click **`run.bat`**. The first run installs everything (a few minutes).
-The first time you remove a background, the AI model (~170 MB) downloads once.
+Tested on Windows 10 with Python 3.12. Needs Python 3.11 or newer.
 
-Or manually:
+## Desktop app
+Download the repository (**Code → Download ZIP**), unzip, and double-click **`run.bat`**.
+The first run installs everything.
+
+## Command line
+```bash
+pip install "git+https://github.com/mohammedmansur/image-compressor"
+
+image-compressor compress photos/ --format webp --max-size 200KB
+image-compressor compress portrait.jpg --remove-bg --person --bg-quality best
+image-compressor estimate photos/ --max-size 500KB --json
+image-compressor            # opens the desktop app
 ```
+Run `image-compressor compress --help` for all options. `--json` prints one JSON object to stdout;
+progress goes to stderr. Exit codes: `0` success, `1` some images failed, `2` invalid arguments.
+
+## For AI agents (MCP)
+```bash
+pip install "mm-image-compressor[mcp] @ git+https://github.com/mohammedmansur/image-compressor"
+```
+Add to your MCP client configuration:
+```json
+{
+  "mcpServers": {
+    "image-compressor": { "command": "image-compressor-mcp" }
+  }
+}
+```
+Claude Code: `claude mcp add image-compressor -- image-compressor-mcp`
+
+Tools: `compress_images`, `estimate_images`. Agents without MCP can use the command line with `--json`;
+see [AGENTS.md](AGENTS.md).
+
+## Notes
+- Background removal downloads an AI model once: about 170 MB (Fast/Better) or 930 MB (Best).
+- This project is not on PyPI. Install it from this repository as shown above.
+
+## Development
+```bash
+git clone https://github.com/mohammedmansur/image-compressor
+cd image-compressor
 python -m venv .venv
 .venv\Scripts\pip install -r requirements.txt
-.venv\Scripts\python main.py
-```
-
-## Tests
-```
 .venv\Scripts\python -m pytest
 ```
 

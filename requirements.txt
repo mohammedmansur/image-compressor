@@ -2,4 +2,7 @@ customtkinter>=5.2
 pillow>=10.0
 tkinterdnd2>=0.4
 rembg[cpu]>=2.0.50
+numpy
+scipy
+mcp>=2
 pytest>=8.0

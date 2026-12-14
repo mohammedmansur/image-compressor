@@ -1,0 +1,46 @@
+[build-system]
+requires = ["setuptools>=69"]
+build-backend = "setuptools.build_meta"
+
+[project]
+# Not published on PyPI: install from the GitHub repository (see README).
+name = "mm-image-compressor"
+dynamic = ["version"]
+description = "Batch image compressor: max file size, format conversion, AI background removal. Desktop app, CLI and MCP server."
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
+authors = [{ name = "Mohammed Mansur" }]
+requires-python = ">=3.11"
+keywords = ["image-compression", "image-optimizer", "background-removal", "webp", "mcp", "cli", "desktop-app"]
+classifiers = [
+  "Programming Language :: Python :: 3",
+  "Operating System :: Microsoft :: Windows",
+  "Topic :: Multimedia :: Graphics :: Graphics Conversion",
+]
+dependencies = [
+  "pillow>=10.0",
+  "numpy",
+  "scipy",
+  "rembg[cpu]>=2.0.50",
+  "customtkinter>=5.2",
+  "tkinterdnd2>=0.4",
+]
+
+[project.optional-dependencies]
+mcp = ["mcp>=2"]
+dev = ["pytest>=8.0", "mcp>=2"]
+
+[project.scripts]
+image-compressor = "imgcompress.cli:main"
+image-compressor-mcp = "imgcompress.mcp_server:main"
+
+[project.urls]
+Homepage = "https://github.com/mohammedmansur/image-compressor"
+Issues = "https://github.com/mohammedmansur/image-compressor/issues"
+
+[tool.setuptools]
+packages = ["imgcompress"]
+
+[tool.setuptools.dynamic]
+version = { attr = "imgcompress.__version__" }
