@@ -33,3 +33,6 @@ python -m venv .venv
 ```
 .venv\Scripts\python -m pytest
 ```
+
+## License
+[MIT](LICENSE). The AI models that `rembg` downloads have their own licenses.
