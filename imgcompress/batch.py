@@ -9,15 +9,17 @@ from typing import Callable, Optional
 
 from PIL import Image
 
-from .engine import BgRemover, Result, Settings, compress_image, fit, load_image, resolve_format
+from .engine import (EXT_TO_FMT, BgRemover, Result, Settings, compress_image, effective_max, fit, load_image,
+                     resolve_format)
 
 SAMPLE_SIDE = 800
-BG_SECONDS_PER_IMAGE = 1.5
+BG_SECONDS_PER_IMAGE = 3.0
 
 
 def estimate(src: Path, s: Settings) -> tuple[int, float]:
     """Estimate (output bytes, seconds) by compressing a reduced copy in memory."""
     t0 = time.perf_counter()
+    s = replace(s, max_bytes=effective_max(s, Path(src).stat().st_size))
     fmt, _ = resolve_format(Path(src), s)
     img = load_image(Path(src))
     full_px = img.width * img.height
@@ -31,6 +33,8 @@ def estimate(src: Path, s: Settings) -> tuple[int, float]:
     est_bytes = int(len(data) * ratio)
     if s.max_bytes:
         est_bytes = min(est_bytes, s.max_bytes)
+    if not s.remove_bg and EXT_TO_FMT.get(Path(src).suffix.lower()) == fmt:
+        est_bytes = min(est_bytes, Path(src).stat().st_size)  # engine keeps original if smaller
     elapsed = time.perf_counter() - t0
     # encoding time grows roughly with pixels; dampen a bit since sample includes load cost
     secs = elapsed * max(1.0, ratio ** 0.8)

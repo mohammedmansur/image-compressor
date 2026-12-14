@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import io
 import math
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Callable, Optional
 
@@ -66,6 +66,15 @@ def output_path(src: Path, fmt: str, out_dir: Optional[Path]) -> Path:
         p = folder / f"{base}_{n}.{fmt}"
         n += 1
     return p
+
+
+def effective_max(s: Settings, orig_bytes: int) -> Optional[int]:
+    """Target size: the user's max, but never above the original (unless removing background)."""
+    if not s.max_bytes:
+        return None
+    if s.remove_bg or not orig_bytes:
+        return s.max_bytes
+    return min(s.max_bytes, orig_bytes)
 
 
 def has_alpha(img: Image.Image) -> bool:
@@ -170,7 +179,9 @@ def compress_image(src: Path, s: Settings, bg_remover: Optional[BgRemover] = Non
                 from .background import BackgroundRemover
                 bg_remover = BackgroundRemover()
             img = bg_remover(img).convert("RGBA")
-        data, size, met = fit(img, fmt, s)
+        data, size, met = fit(img, fmt, replace(s, max_bytes=effective_max(s, orig)))
+        if s.max_bytes:
+            met = len(data) <= s.max_bytes
         same_fmt = EXT_TO_FMT.get(src.suffix.lower()) == fmt
         if same_fmt and not s.remove_bg and size == img.size and len(data) >= orig and (
             not s.max_bytes or orig <= s.max_bytes

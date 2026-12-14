@@ -96,6 +96,14 @@ def test_output_path_no_collision(tmp_path):
     assert p1.name == "a_compressed.jpg" and p2.name == "a_compressed_2.jpg"
 
 
+def test_never_bigger_than_original(tmp_path):
+    src = tmp_path / "small.jpg"
+    noisy((800, 600)).save(src, quality=30)
+    orig = src.stat().st_size
+    r = compress_image(src, Settings(fmt="webp", max_bytes=orig * 5))
+    assert r.out_bytes <= orig
+
+
 def test_corrupt_file(tmp_path):
     src = tmp_path / "bad.jpg"
     src.write_bytes(b"not an image")
