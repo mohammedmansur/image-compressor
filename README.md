@@ -9,6 +9,11 @@ A Windows desktop app for compressing images in bulk.
 - Background: keep as original, or **remove** it (AI, transparent PNG/WebP)
 - **Max file size** (KB / MB): finds the best quality that fits, then shrinks dimensions only if needed
 - Or turn the limit off and use a quality slider
+- Background quality: **Fast** (u2net) / **Better** (isnet, edge cleanup) / **Best** (BiRefNet),
+  plus "Subject is a person" for portrait-tuned models
+- **Performance**: Low power (1 CPU thread, lowest priority, less memory, short rest between images) /
+  Balanced / Maximum speed — the time estimate adjusts to the chosen mode.
+  AI models are unloaded after each batch to free memory, and a warning shows if free memory is too low.
 - **Estimate** button: expected size per image and total time before you start
 - Live progress: progress bar, per-image status, time remaining, final summary
 - Originals are never overwritten: results are saved as `name_compressed.ext`

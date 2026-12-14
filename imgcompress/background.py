@@ -9,6 +9,8 @@ os.environ.setdefault("OPENBLAS_NUM_THREADS", "1")  # avoids OpenBLAS memory err
 import numpy as np
 from PIL import Image
 
+from .performance import profile
+
 QUALITIES = ("fast", "better", "best")
 
 # quality -> (general model, portrait model)
@@ -18,10 +20,19 @@ MODELS = {
     "best": ("birefnet-general", "birefnet-portrait"),
 }
 
-# approximate first-time download sizes (MB) and CPU seconds per image, used for notes and estimates
+# approximate first-time download sizes (MB), used for notes
 MODEL_MB = {"u2net": 170, "u2net_human_seg": 170, "isnet-general-use": 170,
             "birefnet-general": 930, "birefnet-portrait": 930}
-SECONDS_PER_IMAGE = {"fast": 3.0, "better": 4.0, "best": 15.0}
+# approximate memory (MB) needed while the model runs, used for low-memory warnings
+MODEL_RAM_MB = {"u2net": 600, "u2net_human_seg": 600, "isnet-general-use": 700,
+                "birefnet-general": 2500, "birefnet-portrait": 2500}
+# AI model seconds per image at full speed (measured on a 20-core PC);
+# slower performance modes multiply this by performance.ai_time_factor()
+MODEL_SECONDS = {"fast": 0.3, "better": 0.6, "best": 5.0}
+# edge cleanup seconds per megapixel (single-threaded, doesn't change with performance mode)
+CLEANUP_SECONDS_PER_MP = {"fast": 0.03, "better": 0.15, "best": 0.15}
+# one-time model loading per batch (from disk, after the first download)
+MODEL_LOAD_SECONDS = {"fast": 1.5, "better": 2.0, "best": 6.0}
 
 # parts smaller than this fraction of the main subject are treated as leftover specks
 MIN_PART_FRACTION = 0.03
@@ -59,17 +70,33 @@ class BackgroundRemover:
     _sessions: dict = {}
     _lock = threading.Lock()
 
-    def __init__(self, quality: str = "fast", portrait: bool = False):
+    def __init__(self, quality: str = "fast", portrait: bool = False, performance: str = "balanced"):
         self.quality = quality if quality in QUALITIES else "fast"
         self.model = model_for(self.quality, portrait)
+        self.perf = profile(performance)
+        self.key = (self.model, self.perf.threads, self.perf.mem_arena)
+
+    @classmethod
+    def release_all(cls) -> None:
+        """Unload all AI models to give their memory back to the PC."""
+        import gc
+
+        with cls._lock:
+            cls._sessions.clear()
+        gc.collect()
 
     def _session(self):
         with self._lock:
-            if self.model not in self._sessions:
+            if self.key not in self._sessions:
+                import onnxruntime as ort
                 from rembg import new_session  # heavy import, load lazily
 
+                opts = ort.SessionOptions()
+                opts.intra_op_num_threads = self.perf.threads
+                opts.inter_op_num_threads = 1
+                opts.enable_cpu_mem_arena = self.perf.mem_arena
                 try:
-                    self._sessions[self.model] = new_session(self.model)
+                    self._sessions[self.key] = new_session(self.model, sess_opts=opts)
                 except Exception as e:  # noqa: BLE001
                     if is_memory_error(e):
                         raise MemoryError(
@@ -77,14 +104,23 @@ class BackgroundRemover:
                             "Close some programs (or restart the PC) and try again, or pick a lower quality."
                         ) from e
                     raise
-            return self._sessions[self.model]
+            return self._sessions[self.key]
 
     def __call__(self, img: Image.Image) -> Image.Image:
         from rembg import remove
 
         src = img if img.mode in ("RGB", "RGBA") else img.convert("RGB")
         refine = self.quality != "fast"
-        out = remove(src, session=self._session(), post_process_mask=refine, decontaminate=refine)
+        session = self._session()
+        try:
+            out = remove(src, session=session, post_process_mask=refine, decontaminate=refine)
+        except Exception as e:  # noqa: BLE001
+            if is_memory_error(e):
+                raise MemoryError(
+                    "Not enough free memory to remove the background. "
+                    "Close some programs (or restart the PC) and try again, or pick a lower quality."
+                ) from e
+            raise
         out = out.convert("RGBA")
         if refine:
             arr = np.array(out)

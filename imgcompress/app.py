@@ -11,8 +11,9 @@ from tkinter import filedialog, messagebox, ttk
 import customtkinter as ctk
 from PIL import Image
 
-from .background import MODEL_MB, model_for
-from .batch import estimate, run_batch
+from .background import MODEL_MB, MODEL_RAM_MB, model_for
+from .batch import estimate, run_batch, startup_seconds
+from .performance import free_memory_mb, profile
 from .engine import INPUT_EXTS, Settings
 
 try:
@@ -24,6 +25,10 @@ except Exception:  # noqa: BLE001
 FORMAT_LABELS = {"Keep original": "keep", "JPG": "jpg", "PNG": "png", "WebP": "webp"}
 BG_KEEP, BG_REMOVE = "Keep original", "Remove (transparent)"
 BG_QUALITY_LABELS = {"Fast": "fast", "Better": "better", "Best": "best"}
+PERF_LABELS = {"Low power": "low", "Balanced": "balanced", "Maximum speed": "max"}
+PERF_HINTS = {"low": "1 CPU thread, lowest priority,\nless memory — PC stays responsive",
+              "balanced": "{t} CPU threads, below-normal priority",
+              "max": "{t} CPU threads, normal priority — fastest"}
 ACCENT = "#3B82F6"
 OK, WARN, ERR = "#22C55E", "#F59E0B", "#EF4444"
 
@@ -73,8 +78,8 @@ class App(ctk.CTk, _Base):
         ctk.set_appearance_mode("dark")
         ctk.set_default_color_theme("blue")
         self.title("Image Compressor")
-        self.geometry("1100x720")
-        self.minsize(900, 600)
+        self.geometry("1280x760")
+        self.minsize(1100, 640)
 
         self.rows: dict[str, Row] = {}
         self.events: queue.Queue = queue.Queue()
@@ -140,7 +145,7 @@ class App(ctk.CTk, _Base):
         # ---- settings
         opts = ctk.CTkFrame(self)
         opts.grid(row=2, column=0, sticky="ew", padx=16, pady=8)
-        for i in range(4):
+        for i in range(5):
             opts.grid_columnconfigure(i, weight=1)
 
         def label(parent, text):
@@ -196,8 +201,17 @@ class App(ctk.CTk, _Base):
         self.save_label = ctk.CTkLabel(f4, text="Saved as name_compressed.ext", text_color="gray60")
         self.save_label.pack(anchor="w")
 
-        self.note = ctk.CTkLabel(opts, text="", text_color=WARN)
-        self.note.grid(row=1, column=0, columnspan=4, sticky="w", padx=12, pady=(0, 8))
+        f5 = ctk.CTkFrame(opts, fg_color="transparent")
+        f5.grid(row=0, column=4, sticky="nw", padx=12, pady=10)
+        label(f5, "Performance").pack(anchor="w")
+        self.perf = ctk.CTkOptionMenu(f5, values=list(PERF_LABELS), command=lambda _: self._settings_changed())
+        self.perf.set("Balanced")
+        self.perf.pack(anchor="w", pady=4)
+        self.perf_label = ctk.CTkLabel(f5, text="", text_color="gray60", justify="left")
+        self.perf_label.pack(anchor="w")
+
+        self.note = ctk.CTkLabel(opts, text="", text_color=WARN, wraplength=1000, justify="left")
+        self.note.grid(row=1, column=0, columnspan=5, sticky="w", padx=12, pady=(0, 8))
 
         # ---- actions + progress
         bottom = ctk.CTkFrame(self, fg_color="transparent")
@@ -284,7 +298,8 @@ class App(ctk.CTk, _Base):
             max_bytes = int(v * (1024 if self.max_unit.get() == "KB" else 1024 * 1024))
         return Settings(fmt=FORMAT_LABELS[self.fmt.get()], max_bytes=max_bytes, quality=int(self.quality.get()),
                         remove_bg=self.bg.get() == BG_REMOVE, out_dir=self.out_dir,
-                        bg_quality=BG_QUALITY_LABELS[self.bg_quality.get()], bg_portrait=bool(self.bg_person.get()))
+                        bg_quality=BG_QUALITY_LABELS[self.bg_quality.get()], bg_portrait=bool(self.bg_person.get()),
+                        performance=PERF_LABELS[self.perf.get()])
 
     def _settings_changed(self):
         if self.limit.get():
@@ -298,6 +313,8 @@ class App(ctk.CTk, _Base):
             self.q_label.pack(anchor="w")
             self.quality.pack(anchor="w")
         notes = []
+        p = profile(PERF_LABELS[self.perf.get()])
+        self.perf_label.configure(text=PERF_HINTS[p.mode].format(t=p.threads))
         if self.bg.get() == BG_REMOVE:
             self.bg_opts.pack(anchor="w", pady=(2, 0))
             if self.fmt.get() == "JPG":
@@ -307,8 +324,12 @@ class App(ctk.CTk, _Base):
             model = model_for(BG_QUALITY_LABELS[self.bg_quality.get()], bool(self.bg_person.get()))
             note = f"AI model “{model}” (≈{MODEL_MB.get(model, 170)} MB, downloaded once on first use)."
             if self.bg_quality.get() == "Best":
-                note += " Best is most accurate but slower and needs ~2 GB free memory."
+                note += " Best is most accurate but slower."
             notes.append(note)
+            need, free = MODEL_RAM_MB.get(model, 700), free_memory_mb()
+            if free is not None and free < need:
+                notes.append(f"⚠ Only {free} MB memory free; this model needs about {need} MB. "
+                             "Close some programs or choose a lower quality.")
         else:
             self.bg_opts.pack_forget()
         if self.limit.get() and self.settings() is None:
@@ -358,7 +379,8 @@ class App(ctk.CTk, _Base):
         ests = [r for r in self.rows.values() if r.estimate is not None]
         if ests and len(ests) == len(self.rows):
             est = sum(r.estimate for r in ests)
-            secs = sum(r.est_secs for r in ests)
+            s = self.settings()
+            secs = sum(r.est_secs for r in ests) + (startup_seconds(s) if s else 0)
             pct = 100 * (1 - est / total) if total else 0
             text += f"  Estimated result: ~{human(est)} (−{pct:.0f}%), about {human_time(secs)}."
         self.status.configure(text=text)
@@ -420,6 +442,8 @@ class App(ctk.CTk, _Base):
         self.open_btn.grid_forget()
         self.run_started = time.perf_counter()
         est_total = sum((self.rows[k].est_secs or 0) for k in keys)
+        if est_total:
+            est_total += startup_seconds(s)
         self.status.configure(text=f"Starting… (estimated {human_time(est_total)})" if est_total else "Starting…")
         if s.remove_bg:
             m = model_for(s.bg_quality, s.bg_portrait)

@@ -1,4 +1,4 @@
-import numpy as np
+﻿import numpy as np
 
 from imgcompress.background import BackgroundRemover, keep_main_subject, model_for
 from imgcompress.engine import Settings, compress_image
@@ -27,11 +27,25 @@ def test_keep_main_subject_removes_specks():
 def test_model_load_out_of_memory_is_friendly(tmp_path, monkeypatch):
     import rembg
 
-    def boom(name):
+    def boom(name, **kwargs):
         raise RuntimeError("[ONNXRuntimeError] : 1 : FAIL : Load model failed:bad allocation")
 
     monkeypatch.setattr(rembg, "new_session", boom)
     monkeypatch.setattr(BackgroundRemover, "_sessions", {})
+    src = tmp_path / "a.png"
+    noisy((100, 100)).save(src)
+    r = compress_image(src, Settings(remove_bg=True, bg_quality="better"))
+    assert r.error.startswith("Not enough free memory")
+
+
+def test_run_out_of_memory_is_friendly(tmp_path, monkeypatch):
+    import rembg
+
+    def boom(*a, **k):
+        raise RuntimeError("[ONNXRuntimeError] : 1 : FAIL : bad allocation")
+
+    monkeypatch.setattr(BackgroundRemover, "_sessions", {BackgroundRemover("better").key: object()})
+    monkeypatch.setattr(rembg, "remove", boom)
     src = tmp_path / "a.png"
     noisy((100, 100)).save(src)
     r = compress_image(src, Settings(remove_bg=True, bg_quality="better"))
@@ -46,8 +60,8 @@ def test_settings_quality_reaches_remover(tmp_path, monkeypatch):
     seen = {}
 
     class Fake:
-        def __init__(self, quality="fast", portrait=False):
-            seen["args"] = (quality, portrait)
+        def __init__(self, quality="fast", portrait=False, performance="balanced"):
+            seen["args"] = (quality, portrait, performance)
 
         def __call__(self, img):
             return img.convert("RGBA")
@@ -55,6 +69,6 @@ def test_settings_quality_reaches_remover(tmp_path, monkeypatch):
     monkeypatch.setattr("imgcompress.background.BackgroundRemover", Fake)
     src = tmp_path / "a.png"
     noisy((100, 100)).save(src)
-    r = compress_image(src, Settings(remove_bg=True, bg_quality="best", bg_portrait=True))
+    r = compress_image(src, Settings(remove_bg=True, bg_quality="best", bg_portrait=True, performance="low"))
     assert r.error is None
-    assert seen["args"] == ("best", True)
+    assert seen["args"] == ("best", True, "low")

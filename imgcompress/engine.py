@@ -31,6 +31,7 @@ class Settings:
     out_dir: Optional[Path] = None
     bg_quality: str = "fast"      # fast / better / best
     bg_portrait: bool = False     # use a model tuned for people
+    performance: str = "balanced" # low / balanced / max — CPU threads, priority, memory
 
 
 @dataclass
@@ -179,7 +180,7 @@ def compress_image(src: Path, s: Settings, bg_remover: Optional[BgRemover] = Non
         if s.remove_bg:
             if bg_remover is None:
                 from . import background
-                bg_remover = background.BackgroundRemover(s.bg_quality, s.bg_portrait)
+                bg_remover = background.BackgroundRemover(s.bg_quality, s.bg_portrait, s.performance)
             img = bg_remover(img).convert("RGBA")
         data, size, met = fit(img, fmt, replace(s, max_bytes=effective_max(s, orig)))
         if s.max_bytes:
