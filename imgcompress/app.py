@@ -11,6 +11,7 @@ from tkinter import filedialog, messagebox, ttk
 import customtkinter as ctk
 from PIL import Image
 
+from .background import MODEL_MB, model_for
 from .batch import estimate, run_batch
 from .engine import INPUT_EXTS, Settings
 
@@ -22,6 +23,7 @@ except Exception:  # noqa: BLE001
 
 FORMAT_LABELS = {"Keep original": "keep", "JPG": "jpg", "PNG": "png", "WebP": "webp"}
 BG_KEEP, BG_REMOVE = "Keep original", "Remove (transparent)"
+BG_QUALITY_LABELS = {"Fast": "fast", "Better": "better", "Best": "best"}
 ACCENT = "#3B82F6"
 OK, WARN, ERR = "#22C55E", "#F59E0B", "#EF4444"
 
@@ -156,6 +158,14 @@ class App(ctk.CTk, _Base):
         self.bg = ctk.CTkSegmentedButton(f2, values=[BG_KEEP, BG_REMOVE], command=lambda _: self._settings_changed())
         self.bg.set(BG_KEEP)
         self.bg.pack(anchor="w", pady=4)
+        self.bg_opts = ctk.CTkFrame(f2, fg_color="transparent")
+        ctk.CTkLabel(self.bg_opts, text="Quality").pack(side="left")
+        self.bg_quality = ctk.CTkOptionMenu(self.bg_opts, values=list(BG_QUALITY_LABELS), width=110,
+                                            command=lambda _: self._settings_changed())
+        self.bg_quality.set("Better")
+        self.bg_quality.pack(side="left", padx=6)
+        self.bg_person = ctk.CTkCheckBox(self.bg_opts, text="Subject is a person", command=self._settings_changed)
+        self.bg_person.pack(side="left", padx=(6, 0))
 
         f3 = ctk.CTkFrame(opts, fg_color="transparent")
         f3.grid(row=0, column=2, sticky="nw", padx=12, pady=10)
@@ -273,7 +283,8 @@ class App(ctk.CTk, _Base):
                 return None
             max_bytes = int(v * (1024 if self.max_unit.get() == "KB" else 1024 * 1024))
         return Settings(fmt=FORMAT_LABELS[self.fmt.get()], max_bytes=max_bytes, quality=int(self.quality.get()),
-                        remove_bg=self.bg.get() == BG_REMOVE, out_dir=self.out_dir)
+                        remove_bg=self.bg.get() == BG_REMOVE, out_dir=self.out_dir,
+                        bg_quality=BG_QUALITY_LABELS[self.bg_quality.get()], bg_portrait=bool(self.bg_person.get()))
 
     def _settings_changed(self):
         if self.limit.get():
@@ -288,11 +299,18 @@ class App(ctk.CTk, _Base):
             self.quality.pack(anchor="w")
         notes = []
         if self.bg.get() == BG_REMOVE:
+            self.bg_opts.pack(anchor="w", pady=(2, 0))
             if self.fmt.get() == "JPG":
                 notes.append("JPG can't be transparent — images will be saved as PNG.")
             elif self.fmt.get() == "Keep original":
                 notes.append("JPG images will be saved as PNG to keep the transparent background.")
-            notes.append("Background removal uses an AI model (≈170 MB, downloaded once on first use).")
+            model = model_for(BG_QUALITY_LABELS[self.bg_quality.get()], bool(self.bg_person.get()))
+            note = f"AI model “{model}” (≈{MODEL_MB.get(model, 170)} MB, downloaded once on first use)."
+            if self.bg_quality.get() == "Best":
+                note += " Best is most accurate but slower and needs ~2 GB free memory."
+            notes.append(note)
+        else:
+            self.bg_opts.pack_forget()
         if self.limit.get() and self.settings() is None:
             notes.append("Enter a valid max size number.")
         self.note.configure(text="   ".join(notes))
@@ -404,7 +422,9 @@ class App(ctk.CTk, _Base):
         est_total = sum((self.rows[k].est_secs or 0) for k in keys)
         self.status.configure(text=f"Starting… (estimated {human_time(est_total)})" if est_total else "Starting…")
         if s.remove_bg:
-            self.status.configure(text="Loading background-removal model (first time downloads ≈170 MB)…")
+            m = model_for(s.bg_quality, s.bg_portrait)
+            self.status.configure(text=f"Loading background-removal model “{m}” "
+                                       f"(first time downloads ≈{MODEL_MB.get(m, 170)} MB)…")
 
         def on_event(e):
             self.events.put(("run", keys, e))

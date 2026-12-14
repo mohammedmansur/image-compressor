@@ -13,7 +13,6 @@ from .engine import (EXT_TO_FMT, BgRemover, Result, Settings, compress_image, ef
                      resolve_format)
 
 SAMPLE_SIDE = 800
-BG_SECONDS_PER_IMAGE = 3.0
 
 
 def estimate(src: Path, s: Settings) -> tuple[int, float]:
@@ -39,7 +38,8 @@ def estimate(src: Path, s: Settings) -> tuple[int, float]:
     # encoding time grows roughly with pixels; dampen a bit since sample includes load cost
     secs = elapsed * max(1.0, ratio ** 0.8)
     if s.remove_bg:
-        secs += BG_SECONDS_PER_IMAGE * max(1.0, ratio ** 0.3)
+        from .background import SECONDS_PER_IMAGE
+        secs += SECONDS_PER_IMAGE.get(s.bg_quality, 3.0) * max(1.0, ratio ** 0.3)
     return est_bytes, secs
 
 
@@ -54,7 +54,7 @@ def run_batch(
     cancel = cancel or threading.Event()
     if s.remove_bg and bg_remover is None:
         from .background import BackgroundRemover
-        bg_remover = BackgroundRemover()
+        bg_remover = BackgroundRemover(s.bg_quality, s.bg_portrait)
     results: list[Result] = []
     t0 = time.perf_counter()
     n = len(paths)

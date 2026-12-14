@@ -29,6 +29,8 @@ class Settings:
     quality: int = 80
     remove_bg: bool = False
     out_dir: Optional[Path] = None
+    bg_quality: str = "fast"      # fast / better / best
+    bg_portrait: bool = False     # use a model tuned for people
 
 
 @dataclass
@@ -176,8 +178,8 @@ def compress_image(src: Path, s: Settings, bg_remover: Optional[BgRemover] = Non
         img = load_image(src)
         if s.remove_bg:
             if bg_remover is None:
-                from .background import BackgroundRemover
-                bg_remover = BackgroundRemover()
+                from . import background
+                bg_remover = background.BackgroundRemover(s.bg_quality, s.bg_portrait)
             img = bg_remover(img).convert("RGBA")
         data, size, met = fit(img, fmt, replace(s, max_bytes=effective_max(s, orig)))
         if s.max_bytes:
@@ -192,5 +194,7 @@ def compress_image(src: Path, s: Settings, bg_remover: Optional[BgRemover] = Non
         out.parent.mkdir(parents=True, exist_ok=True)
         out.write_bytes(data)
         return Result(src, out, orig, len(data), size, met, changed)
+    except MemoryError as e:
+        return Result(src, None, orig, error=str(e) or "Not enough free memory.")
     except Exception as e:  # noqa: BLE001 - report any failure on that row
         return Result(src, None, orig, error=f"{type(e).__name__}: {e}")
